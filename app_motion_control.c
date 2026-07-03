@@ -1,0 +1,108 @@
+#include "app_motion_control.h"
+
+#include <stdlib.h>
+#include "pid.h"
+
+static int s_motor_left;
+static int s_motor_right;
+static int s_left_speed_now;
+static int s_right_speed_now;
+static int s_left_speed_set;
+static int s_right_speed_set;
+static int s_left_encoder_last;
+static int s_right_encoder_last;
+static int s_left_encoder_accum;
+static int s_right_encoder_accum;
+static int s_record_time;
+
+void Get_Motor_Speed(int *leftSpeed, int *rightSpeed)
+{
+    Encoder_Update_Count(ENCODER_ID_A);
+    int left_now = Encoder_Get_Count_Now(ENCODER_ID_A);
+
+    Encoder_Update_Count(ENCODER_ID_B);
+    int right_now = Encoder_Get_Count_Now(ENCODER_ID_B);
+
+    int left_delta = left_now - s_left_encoder_last;
+    int right_delta = right_now - s_right_encoder_last;
+
+    *leftSpeed = (int)((float)left_delta * ENCODER_CNT_10MS_2_SPD_MM_S);
+    *rightSpeed = (int)((float)right_delta * ENCODER_CNT_10MS_2_SPD_MM_S);
+
+    s_left_encoder_accum += left_delta;
+    s_right_encoder_accum += right_delta;
+    s_record_time++;
+
+    s_left_encoder_last = left_now;
+    s_right_encoder_last = right_now;
+}
+
+void Motion_Set_PWM(int motor_Left, int motor_Right)
+{
+    Motor_Set_Pwm(MOTOR_ID_1, motor_Left);
+    Motor_Set_Pwm(MOTOR_ID_2, motor_Right);
+}
+
+void Motion_Control_10ms(void)
+{
+    Get_Motor_Speed(&s_left_speed_now, &s_right_speed_now);
+
+    if (s_left_speed_set || s_right_speed_set)
+    {
+        pid_Task_Left.speedSet = (s16)s_left_speed_set;
+        pid_Task_Right.speedSet = (s16)s_right_speed_set;
+        pid_Task_Left.speedNow = (s16)s_left_speed_now;
+        pid_Task_Right.speedNow = (s16)s_right_speed_now;
+
+        Pid_Ctrl(&s_motor_left, &s_motor_right, g_attitude.yaw);
+        Motion_Set_PWM(s_motor_left, s_motor_right);
+    }
+    else
+    {
+        s_motor_left = 0;
+        s_motor_right = 0;
+        Motion_Set_PWM(0, 0);
+        reset_Uk(&pid_Task_Left);
+        reset_Uk(&pid_Task_Right);
+    }
+}
+
+void Motion_Send_Data(void)
+{
+    uint8_t payload[6] = {0};
+    int time = (s_record_time > 0) ? s_record_time : 1;
+    int left_speed = (int)((float)s_left_encoder_accum * ENCODER_CNT_10MS_2_SPD_MM_S / (float)time);
+    int right_speed = (int)((float)s_right_encoder_accum * ENCODER_CNT_10MS_2_SPD_MM_S / (float)time);
+
+    s_record_time = 0;
+    s_left_encoder_accum = 0;
+    s_right_encoder_accum = 0;
+
+    payload[0] = (left_speed < 0) ? 0x00U : 0xFFU;
+    uint16_t left_abs = (uint16_t)abs(left_speed);
+    payload[1] = (uint8_t)(left_abs & 0xFFU);
+    payload[2] = (uint8_t)((left_abs >> 8) & 0xFFU);
+
+    payload[3] = (right_speed < 0) ? 0x00U : 0xFFU;
+    uint16_t right_abs = (uint16_t)abs(right_speed);
+    payload[4] = (uint8_t)(right_abs & 0xFFU);
+    payload[5] = (uint8_t)((right_abs >> 8) & 0xFFU);
+
+    OriginBot_UART_Send_Frame(0x02, payload, sizeof(payload));
+}
+
+void Motion_Test_SpeedSet(uint8_t index_l, int16_t left, uint8_t index_r, int16_t right)
+{
+    if (left > (int16_t)SPD_MM_S_MAX)
+    {
+        left = (int16_t)SPD_MM_S_MAX;
+    }
+
+    if (right > (int16_t)SPD_MM_S_MAX)
+    {
+        right = (int16_t)SPD_MM_S_MAX;
+    }
+
+    s_left_speed_set = (index_l == 0U) ? -left : left;
+    s_right_speed_set = (index_r == 0U) ? -right : right;
+}
