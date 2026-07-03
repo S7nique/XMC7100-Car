@@ -295,7 +295,14 @@ void jy901_calibration(void)
 
 static uint8_t imu_byte(const int16_t *data, uint8_t index)
 {
-    return (uint8_t)(data[index] & 0xFF);
+    uint8_t axis = (uint8_t)(index / 2U);
+
+    if ((index & 1U) == 0U)
+    {
+        return (uint8_t)(data[axis] & 0xFF);
+    }
+
+    return (uint8_t)(((uint16_t)data[axis] >> 8) & 0xFF);
 }
 
 void Acc_Send_Data(void)
