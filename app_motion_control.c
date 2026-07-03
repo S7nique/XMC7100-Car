@@ -15,6 +15,16 @@ static int s_left_encoder_accum;
 static int s_right_encoder_accum;
 static int s_record_time;
 
+static uint16_t clamp_speed_magnitude(uint16_t speed)
+{
+    if (speed > (uint16_t)SPD_MM_S_MAX)
+    {
+        return (uint16_t)SPD_MM_S_MAX;
+    }
+
+    return speed;
+}
+
 void Get_Motor_Speed(int *leftSpeed, int *rightSpeed)
 {
     Encoder_Update_Count(ENCODER_ID_A);
@@ -79,29 +89,22 @@ void Motion_Send_Data(void)
     s_right_encoder_accum = 0;
 
     payload[0] = (left_speed < 0) ? 0x00U : 0xFFU;
-    uint16_t left_abs = (uint16_t)abs(left_speed);
+    uint16_t left_abs = clamp_speed_magnitude((uint16_t)abs(left_speed));
     payload[1] = (uint8_t)(left_abs & 0xFFU);
     payload[2] = (uint8_t)((left_abs >> 8) & 0xFFU);
 
     payload[3] = (right_speed < 0) ? 0x00U : 0xFFU;
-    uint16_t right_abs = (uint16_t)abs(right_speed);
+    uint16_t right_abs = clamp_speed_magnitude((uint16_t)abs(right_speed));
     payload[4] = (uint8_t)(right_abs & 0xFFU);
     payload[5] = (uint8_t)((right_abs >> 8) & 0xFFU);
 
     OriginBot_UART_Send_Frame(0x02, payload, sizeof(payload));
 }
 
-void Motion_Test_SpeedSet(uint8_t index_l, int16_t left, uint8_t index_r, int16_t right)
+void Motion_Test_SpeedSet(uint8_t index_l, uint16_t left, uint8_t index_r, uint16_t right)
 {
-    if (left > (int16_t)SPD_MM_S_MAX)
-    {
-        left = (int16_t)SPD_MM_S_MAX;
-    }
-
-    if (right > (int16_t)SPD_MM_S_MAX)
-    {
-        right = (int16_t)SPD_MM_S_MAX;
-    }
+    left = clamp_speed_magnitude(left);
+    right = clamp_speed_magnitude(right);
 
     s_left_speed_set = (index_l == 0U) ? -left : left;
     s_right_speed_set = (index_r == 0U) ? -right : right;

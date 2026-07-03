@@ -75,7 +75,7 @@ void Parse_Cmd_Data(u8 *data_buf, u8 num)
         u8 index_r = data_buf[6];
         u16 right = ((u16)data_buf[8] << 8) | data_buf[7];
 
-        Motion_Test_SpeedSet(index_l, (int16_t)left, index_r, (int16_t)right);
+        Motion_Test_SpeedSet(index_l, left, index_r, right);
         break;
     }
 
