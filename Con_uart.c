@@ -3,6 +3,7 @@
 #include "cy_pdl.h"
 #include "cybsp.h"
 #include "cycfg_peripherals.h"
+#include "app_motion_control.h"
 #include "protocol.h"
 
 uint8_t rx_dma_error_con = 0;
@@ -10,6 +11,7 @@ uint8_t tx_dma_error_con = 0;
 uint8_t rx_dma_done_con = 0;
 uint8_t uart_error_con = 0;
 uint32_t active_descr_con = DMA_DESCR_con_0;
+static uint8_t s_uart_recoveries_con;
 
 CY_SECTION_SHAREDMEM uint8_t rx_dma_uart_buffer_con_a[BUFFER_SIZE_con];
 CY_SECTION_SHAREDMEM uint8_t rx_dma_uart_buffer_con_b[BUFFER_SIZE_con];
@@ -18,8 +20,16 @@ static cy_stc_scb_uart_context_t s_con_uart_context;
 
 static void handle_error_con(void)
 {
-    __disable_irq();
-    CY_ASSERT(0);
+    s_uart_recoveries_con++;
+    Motion_Emergency_Stop();
+    Clear_RxBuffer();
+    Clear_CMD_Flag();
+    Cy_SCB_UART_ClearRxFifo(Con_UART_HW);
+    Cy_SCB_UART_ClearRxFifoStatus(Con_UART_HW, CY_SCB_UART_RX_INTR_MASK);
+    Cy_SCB_UART_ClearTxFifoStatus(Con_UART_HW, CY_SCB_UART_TX_INTR_MASK);
+    rx_dma_error_con = 0;
+    tx_dma_error_con = 0;
+    uart_error_con = 0;
 }
 
 void UartDma_Ini_con(void)
@@ -42,7 +52,7 @@ void UartDma_Ini_con(void)
         .intrPriority = 5u,
     };
 
-    configure_rx_dma_con(rx_dma_uart_buffer_con_a, rx_dma_uart_buffer_con_b, &rx_dma_int_cfg);
+    (void)rx_dma_int_cfg;
     configure_tx_dma_con(rx_dma_uart_buffer_con_a, &tx_dma_int_cfg);
 
     Cy_SysInt_Init(&uart_int_cfg, &Isr_UART_con);
@@ -151,7 +161,14 @@ void Isr_UART_con(void)
     Cy_SCB_UART_ClearRxFifoStatus(Con_UART_HW, intr_src_rx);
     Cy_SCB_UART_ClearTxFifoStatus(Con_UART_HW, intr_src_tx);
 
-    uart_error_con = 1;
+    if (intr_src_rx & (CY_SCB_RX_INTR_OVERFLOW |
+                       CY_SCB_RX_INTR_UNDERFLOW |
+                       CY_SCB_RX_INTR_UART_FRAME_ERROR |
+                       CY_SCB_RX_INTR_UART_PARITY_ERROR |
+                       CY_SCB_RX_INTR_UART_BREAK_DETECT))
+    {
+        uart_error_con = 1;
+    }
 }
 
 void Uart_Handle_con(void)
@@ -161,26 +178,15 @@ void Uart_Handle_con(void)
         handle_error_con();
     }
 
-    if (rx_dma_done_con == 0u)
+    while (Cy_SCB_UART_GetNumInRxFifo(Con_UART_HW) > 0UL)
     {
-        return;
+        Upper_Data_Receive((uint8_t)Cy_SCB_ReadRxFifo(Con_UART_HW));
     }
 
-    if (active_descr_con == DMA_DESCR_con_0)
-    {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)rx_dma_uart_buffer_con_a, BUFFER_SIZE_con);
-        Upper_Data_Receive(rx_dma_uart_buffer_con_a[0]);
-        Cy_DMA_Channel_SetDescriptor(ConRxDma_HW, ConRxDma_CHANNEL, &ConRxDma_Descriptor_1);
-        active_descr_con = DMA_DESCR_con_1;
-    }
-    else
-    {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)rx_dma_uart_buffer_con_b, BUFFER_SIZE_con);
-        Upper_Data_Receive(rx_dma_uart_buffer_con_b[0]);
-        Cy_DMA_Channel_SetDescriptor(ConRxDma_HW, ConRxDma_CHANNEL, &ConRxDma_Descriptor_0);
-        active_descr_con = DMA_DESCR_con_0;
-    }
-
-    Cy_DMA_Channel_Enable(ConRxDma_HW, ConRxDma_CHANNEL);
     rx_dma_done_con = 0;
+}
+
+uint8_t Uart_Get_Error_Count_con(void)
+{
+    return s_uart_recoveries_con;
 }

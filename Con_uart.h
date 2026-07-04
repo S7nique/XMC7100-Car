@@ -15,5 +15,6 @@ void rx_dma_complete_con(void);
 void tx_dma_complete_con(void);
 void Isr_UART_con(void);
 void Uart_Handle_con(void);
+uint8_t Uart_Get_Error_Count_con(void);
 
 #endif /* CON_UART_H_ */

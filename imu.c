@@ -13,6 +13,14 @@ static bool s_qmi8658_online;
 static uint8_t s_qmi8658_addr;
 static uint8_t s_qmi8658_whoami;
 static uint8_t s_qmi8658_last_error = QMI8658_ERR_NOT_READY;
+static uint8_t s_qmi8658_ctrl1;
+static uint8_t s_qmi8658_ctrl2;
+static uint8_t s_qmi8658_ctrl3;
+static uint8_t s_qmi8658_ctrl7;
+static uint8_t s_qmi8658_zero_samples;
+static uint8_t s_qmi8658_last_raw[12];
+
+#define QMI8658_ZERO_SAMPLE_LIMIT  5U
 
 static void qmi8658_set_error(uint8_t error)
 {
@@ -171,25 +179,65 @@ bool Qmi8658_read_reg(uint8_t reg, uint8_t *readval)
     return Qmi8658_read_reg_addr(s_qmi8658_addr, reg, readval);
 }
 
-static bool Qmi8658_read_axis(uint8_t low_reg, int16_t *value)
+static bool Qmi8658_read_regs(uint8_t start_reg, uint8_t *buffer, uint8_t len)
 {
-    uint8_t low = 0;
-    uint8_t high = 0;
+    cy_en_scb_i2c_status_t status;
+    uint32_t timeout = 100UL;
+    bool started = false;
 
-    if (value == NULL)
+    if ((buffer == NULL) || (len == 0U))
     {
         qmi8658_set_error(QMI8658_ERR_READ);
         return false;
     }
 
-    if (!Qmi8658_read_reg(low_reg, &low) ||
-        !Qmi8658_read_reg((uint8_t)(low_reg + 1U), &high))
+    if (!s_i2c_ready || (s_qmi8658_addr == 0U))
+    {
+        qmi8658_set_error(QMI8658_ERR_NOT_READY);
+        return false;
+    }
+
+    status = Cy_SCB_I2C_MasterSendStart(scb_1_HW, s_qmi8658_addr,
+                                        CY_SCB_I2C_WRITE_XFER, timeout,
+                                        &scb1_i2c_context);
+    if ((status == CY_SCB_I2C_SUCCESS) ||
+        (status == CY_SCB_I2C_MASTER_MANUAL_NAK) ||
+        (status == CY_SCB_I2C_MASTER_MANUAL_ADDR_NAK))
+    {
+        started = true;
+    }
+
+    if (status == CY_SCB_I2C_SUCCESS)
+    {
+        status = Cy_SCB_I2C_MasterWriteByte(scb_1_HW, start_reg, timeout,
+                                            &scb1_i2c_context);
+    }
+
+    if (status == CY_SCB_I2C_SUCCESS)
+    {
+        status = Cy_SCB_I2C_MasterSendReStart(scb_1_HW, s_qmi8658_addr,
+                                              CY_SCB_I2C_READ_XFER, timeout,
+                                              &scb1_i2c_context);
+    }
+
+    for (uint8_t i = 0; (i < len) && (status == CY_SCB_I2C_SUCCESS); i++)
+    {
+        uint32_t ack = (i + 1U < len) ? CY_SCB_I2C_ACK : CY_SCB_I2C_NAK;
+        status = Cy_SCB_I2C_MasterReadByte(scb_1_HW, ack, &buffer[i],
+                                           timeout, &scb1_i2c_context);
+    }
+
+    if (started)
+    {
+        (void)Cy_SCB_I2C_MasterSendStop(scb_1_HW, timeout, &scb1_i2c_context);
+    }
+
+    if (status != CY_SCB_I2C_SUCCESS)
     {
         qmi8658_set_error(QMI8658_ERR_READ);
         return false;
     }
 
-    *value = (int16_t)(((uint16_t)high << 8) | low);
     return true;
 }
 
@@ -202,6 +250,11 @@ bool Qmi8658_init(void)
     s_qmi8658_online = false;
     s_qmi8658_addr = 0U;
     s_qmi8658_whoami = 0U;
+    s_qmi8658_ctrl1 = 0U;
+    s_qmi8658_ctrl2 = 0U;
+    s_qmi8658_ctrl3 = 0U;
+    s_qmi8658_ctrl7 = 0U;
+    s_qmi8658_zero_samples = 0U;
 
     if (!s_i2c_ready)
     {
@@ -256,8 +309,17 @@ bool Qmi8658_init(void)
         return false;
     }
 
-    Cy_SysLib_Delay(10);
-    if (!Qmi8658_read_reg(REG_CTRL7, &ctrl7) || ((ctrl7 & 0x03U) != 0x03U))
+    Cy_SysLib_Delay(100);
+    if (!Qmi8658_read_reg(REG_CTRL1, &s_qmi8658_ctrl1) ||
+        !Qmi8658_read_reg(REG_CTRL2, &s_qmi8658_ctrl2) ||
+        !Qmi8658_read_reg(REG_CTRL3, &s_qmi8658_ctrl3) ||
+        !Qmi8658_read_reg(REG_CTRL7, &s_qmi8658_ctrl7))
+    {
+        return false;
+    }
+
+    ctrl7 = s_qmi8658_ctrl7;
+    if ((ctrl7 & 0x03U) != 0x03U)
     {
         qmi8658_set_error(QMI8658_ERR_CTRL7);
         return false;
@@ -271,8 +333,7 @@ bool Qmi8658_init(void)
 bool Qmi8658_Read_AccAndGry(void)
 {
     uint8_t enabled = 0;
-    int16_t acc[3];
-    int16_t gyro[3];
+    uint8_t raw[12];
 
     if (!s_qmi8658_online)
     {
@@ -285,27 +346,48 @@ bool Qmi8658_Read_AccAndGry(void)
         qmi8658_set_error(QMI8658_ERR_CTRL7);
         return false;
     }
+    s_qmi8658_ctrl7 = enabled;
 
-    if (!Qmi8658_read_axis(AX_L, &acc[0]) ||
-        !Qmi8658_read_axis(AY_L, &acc[1]) ||
-        !Qmi8658_read_axis(AZ_L, &acc[2]) ||
-        !Qmi8658_read_axis(GX_L, &gyro[0]) ||
-        !Qmi8658_read_axis(GY_L, &gyro[1]) ||
-        !Qmi8658_read_axis(GZ_L, &gyro[2]))
+    if (!Qmi8658_read_regs(AX_L, raw, sizeof(raw)))
     {
         qmi8658_set_error(QMI8658_ERR_READ);
         return false;
     }
 
-    QMI8658AData[0] = acc[0];
-    QMI8658AData[1] = acc[1];
-    QMI8658AData[2] = acc[2];
+    for (uint8_t i = 0; i < sizeof(raw); i++)
+    {
+        s_qmi8658_last_raw[i] = raw[i];
+    }
 
-    QMI8658ANGdata[0] = gyro[0];
-    QMI8658ANGdata[1] = gyro[1];
-    QMI8658ANGdata[2] = gyro[2];
+    QMI8658AData[0] = (int16_t)(((uint16_t)raw[1] << 8) | raw[0]);
+    QMI8658AData[1] = (int16_t)(((uint16_t)raw[3] << 8) | raw[2]);
+    QMI8658AData[2] = (int16_t)(((uint16_t)raw[5] << 8) | raw[4]);
 
-    s_qmi8658_last_error = QMI8658_ERR_NONE;
+    QMI8658ANGdata[0] = (int16_t)(((uint16_t)raw[7] << 8) | raw[6]);
+    QMI8658ANGdata[1] = (int16_t)(((uint16_t)raw[9] << 8) | raw[8]);
+    QMI8658ANGdata[2] = (int16_t)(((uint16_t)raw[11] << 8) | raw[10]);
+
+    if ((QMI8658AData[0] == 0) && (QMI8658AData[1] == 0) &&
+        (QMI8658AData[2] == 0) && (QMI8658ANGdata[0] == 0) &&
+        (QMI8658ANGdata[1] == 0) && (QMI8658ANGdata[2] == 0))
+    {
+        if (s_qmi8658_zero_samples < 255U)
+        {
+            s_qmi8658_zero_samples++;
+        }
+
+        if (s_qmi8658_zero_samples >= QMI8658_ZERO_SAMPLE_LIMIT)
+        {
+            s_qmi8658_last_error = QMI8658_ERR_ZERO_SAMPLE;
+            return false;
+        }
+    }
+    else
+    {
+        s_qmi8658_zero_samples = 0U;
+        s_qmi8658_last_error = QMI8658_ERR_NONE;
+    }
+
     return true;
 }
 
@@ -327,4 +409,30 @@ uint8_t Qmi8658_Get_WhoAmI(void)
 uint8_t Qmi8658_Get_LastError(void)
 {
     return s_qmi8658_last_error;
+}
+
+uint8_t Qmi8658_Get_ZeroSampleCount(void)
+{
+    return s_qmi8658_zero_samples;
+}
+
+void Qmi8658_Fill_Diag_Payload(uint8_t *payload, uint8_t len)
+{
+    if ((payload == NULL) || (len < 12U))
+    {
+        return;
+    }
+
+    payload[0] = s_qmi8658_ctrl1;
+    payload[1] = s_qmi8658_ctrl2;
+    payload[2] = s_qmi8658_ctrl3;
+    payload[3] = s_qmi8658_ctrl7;
+    payload[4] = s_qmi8658_last_raw[0];
+    payload[5] = s_qmi8658_last_raw[1];
+    payload[6] = s_qmi8658_last_raw[2];
+    payload[7] = s_qmi8658_last_raw[3];
+    payload[8] = s_qmi8658_last_raw[4];
+    payload[9] = s_qmi8658_last_raw[5];
+    payload[10] = s_qmi8658_zero_samples;
+    payload[11] = s_qmi8658_last_error;
 }

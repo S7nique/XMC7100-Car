@@ -15,5 +15,6 @@ void Motion_Set_PWM(int motor_Left, int motor_Right);
 void Motion_Send_Data(void);
 void Motion_Control_10ms(void);
 void Motion_Test_SpeedSet(uint8_t index_l, uint16_t left, uint8_t index_r, uint16_t right);
+void Motion_Emergency_Stop(void);
 
 #endif /* APP_MOTION_CONTROL_H_ */

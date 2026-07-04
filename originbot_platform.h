@@ -44,5 +44,6 @@ void jy901_calibration(void);
 void Acc_Send_Data(void);
 void Gyro_Send_Data(void);
 void Angle_Send_Data(void);
+void IMU_Diag_Send_Data(void);
 
 #endif /* ORIGINBOT_PLATFORM_H_ */

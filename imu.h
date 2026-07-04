@@ -22,6 +22,8 @@ extern bool Qmi8658_Is_Online(void);
 extern uint8_t Qmi8658_Get_Address(void);
 extern uint8_t Qmi8658_Get_WhoAmI(void);
 extern uint8_t Qmi8658_Get_LastError(void);
+extern uint8_t Qmi8658_Get_ZeroSampleCount(void);
+extern void Qmi8658_Fill_Diag_Payload(uint8_t *payload, uint8_t len);
 
 extern int16_t QMI8658AData[3];
 extern int16_t QMI8658ANGdata[3];
@@ -37,6 +39,7 @@ extern int16_t QMI8658ANGdata[3];
 #define QMI8658_ERR_CTRL7         0x05U
 #define QMI8658_ERR_READ          0x06U
 #define QMI8658_ERR_NOT_READY     0x07U
+#define QMI8658_ERR_ZERO_SAMPLE   0x08U
 
 #define REG_WHO_AM_I 0x00
 

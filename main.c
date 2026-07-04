@@ -35,6 +35,7 @@ static void report_originbot_status_40ms(void)
     Gyro_Send_Data();
     Angle_Send_Data();
     Sensor_Send_Data();
+    IMU_Diag_Send_Data();
 }
 
 int main(void)

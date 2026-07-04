@@ -1,8 +1,14 @@
 #include "protocol.h"
 
+#include <stddef.h>
 #include "app_motion_control.h"
 #include "originbot_platform.h"
 #include "pid.h"
+
+#define FRAME_OVERHEAD             5U
+#define MOTION_PAYLOAD_LEN         6U
+#define PID_PAYLOAD_LEN            6U
+#define BEEP_LED_PAYLOAD_LEN       6U
 
 static u8 s_rx_buffer[PTO_MAX_BUF_LEN];
 static u8 s_rx_index;
@@ -43,10 +49,30 @@ void Clear_RxBuffer(void)
     {
         s_rx_buffer[i] = 0;
     }
+
+    s_rx_index = 0;
+    s_rx_flag = 0;
+    s_new_cmd_length = 0;
 }
 
 void Parse_Cmd_Data(u8 *data_buf, u8 num)
 {
+    if ((data_buf == NULL) || (num < FRAME_OVERHEAD) || (num > PTO_MAX_BUF_LEN))
+    {
+        return;
+    }
+
+    if ((data_buf[0] != 0x55U) || (data_buf[num - 1U] != 0xBBU))
+    {
+        return;
+    }
+
+    u8 payload_len = data_buf[2];
+    if ((u8)(payload_len + FRAME_OVERHEAD) != num)
+    {
+        return;
+    }
+
 #if ENABLE_CHECKSUM
     int sum = 0;
 
@@ -61,15 +87,15 @@ void Parse_Cmd_Data(u8 *data_buf, u8 num)
     }
 #endif
 
-    if (data_buf[0] != 0x55U)
-    {
-        return;
-    }
-
     switch (data_buf[1])
     {
     case FUNC_MOTION:
     {
+        if (payload_len != MOTION_PAYLOAD_LEN)
+        {
+            return;
+        }
+
         u8 index_l = data_buf[3];
         u16 left = ((u16)data_buf[5] << 8) | data_buf[4];
         u8 index_r = data_buf[6];
@@ -81,6 +107,11 @@ void Parse_Cmd_Data(u8 *data_buf, u8 num)
 
     case FUNC_BEEP_LED:
     {
+        if (payload_len != BEEP_LED_PAYLOAD_LEN)
+        {
+            return;
+        }
+
         if (data_buf[3])
         {
             if (data_buf[4])
@@ -114,6 +145,11 @@ void Parse_Cmd_Data(u8 *data_buf, u8 num)
 
     case FUNC_SET_LEFT_PID:
     {
+        if (payload_len != PID_PAYLOAD_LEN)
+        {
+            return;
+        }
+
         u16 kp_recv = ((u16)data_buf[4] << 8) | data_buf[3];
         u16 ki_recv = ((u16)data_buf[6] << 8) | data_buf[5];
         u16 kd_recv = ((u16)data_buf[8] << 8) | data_buf[7];
@@ -126,6 +162,11 @@ void Parse_Cmd_Data(u8 *data_buf, u8 num)
 
     case FUNC_SET_RIGHT_PID:
     {
+        if (payload_len != PID_PAYLOAD_LEN)
+        {
+            return;
+        }
+
         u16 kp_recv = ((u16)data_buf[4] << 8) | data_buf[3];
         u16 ki_recv = ((u16)data_buf[6] << 8) | data_buf[5];
         u16 kd_recv = ((u16)data_buf[8] << 8) | data_buf[7];
@@ -143,6 +184,11 @@ void Parse_Cmd_Data(u8 *data_buf, u8 num)
 
 void Upper_Data_Receive(u8 rx_temp)
 {
+    if (s_new_cmd_flag)
+    {
+        return;
+    }
+
     switch (s_rx_flag)
     {
     case 0:
@@ -177,7 +223,7 @@ void Upper_Data_Receive(u8 rx_temp)
 
     case 2:
         s_new_cmd_length = (u8)(rx_temp + 5U);
-        if (s_new_cmd_length >= PTO_MAX_BUF_LEN)
+        if ((s_new_cmd_length > PTO_MAX_BUF_LEN) || (s_new_cmd_length < FRAME_OVERHEAD))
         {
             s_rx_index = 0;
             s_rx_flag = 0;

@@ -81,7 +81,6 @@ void OriginBot_Platform_Init(void)
     init_cycfg_all();
 
     I2C_Init();
-    UartDma_Ini_con();
 
     pwm_init_and_start(tcpwm_0_group_0_cnt_24_HW, tcpwm_0_group_0_cnt_24_NUM,
                        &tcpwm_0_group_0_cnt_24_config);
@@ -99,6 +98,7 @@ void OriginBot_Platform_Init(void)
 
     encoder_init();
     OriginBot_IMU_Init();
+    UartDma_Ini_con();
 }
 
 void OriginBot_SysTick_10ms(void)
@@ -338,4 +338,12 @@ void Angle_Send_Data(void)
     uint8_t payload[6] = {0};
 
     OriginBot_UART_Send_Frame(0x05, payload, sizeof(payload));
+}
+
+void IMU_Diag_Send_Data(void)
+{
+    uint8_t payload[12] = {0};
+
+    Qmi8658_Fill_Diag_Payload(payload, sizeof(payload));
+    OriginBot_UART_Send_Frame(0x0A, payload, sizeof(payload));
 }
