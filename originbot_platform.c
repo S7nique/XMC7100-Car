@@ -342,7 +342,7 @@ void Angle_Send_Data(void)
 
 void IMU_Diag_Send_Data(void)
 {
-    uint8_t payload[12] = {0};
+    uint8_t payload[16] = {0};
 
     Qmi8658_Fill_Diag_Payload(payload, sizeof(payload));
     OriginBot_UART_Send_Frame(0x0A, payload, sizeof(payload));

@@ -40,8 +40,12 @@ extern int16_t QMI8658ANGdata[3];
 #define QMI8658_ERR_READ          0x06U
 #define QMI8658_ERR_NOT_READY     0x07U
 #define QMI8658_ERR_ZERO_SAMPLE   0x08U
+#define QMI8658_ERR_CTRL_VERIFY   0x09U
 
 #define REG_WHO_AM_I 0x00
+
+#define REG_STATUS0 0x2E
+#define REG_STATUS1 0x2F
 
 #define REG_RESET 0x60
 #define REG_CTRL1 0x02

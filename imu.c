@@ -16,11 +16,19 @@ static uint8_t s_qmi8658_last_error = QMI8658_ERR_NOT_READY;
 static uint8_t s_qmi8658_ctrl1;
 static uint8_t s_qmi8658_ctrl2;
 static uint8_t s_qmi8658_ctrl3;
+static uint8_t s_qmi8658_ctrl5;
 static uint8_t s_qmi8658_ctrl7;
+static uint8_t s_qmi8658_status0;
+static uint8_t s_qmi8658_status1;
 static uint8_t s_qmi8658_zero_samples;
 static uint8_t s_qmi8658_last_raw[12];
 
 #define QMI8658_ZERO_SAMPLE_LIMIT  5U
+#define QMI8658_CTRL1_VALUE        0x60U
+#define QMI8658_CTRL2_VALUE        0x23U
+#define QMI8658_CTRL3_VALUE        0x53U
+#define QMI8658_CTRL5_VALUE        0x11U
+#define QMI8658_CTRL7_VALUE        0x03U
 
 static void qmi8658_set_error(uint8_t error)
 {
@@ -241,6 +249,55 @@ static bool Qmi8658_read_regs(uint8_t start_reg, uint8_t *buffer, uint8_t len)
     return true;
 }
 
+static bool qmi8658_raw_all_zero(const uint8_t *raw, uint8_t len)
+{
+    if (raw == NULL)
+    {
+        return true;
+    }
+
+    for (uint8_t i = 0; i < len; i++)
+    {
+        if (raw[i] != 0U)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool Qmi8658_read_regs_fallback(uint8_t start_reg, uint8_t *buffer, uint8_t len)
+{
+    if ((buffer == NULL) || (len == 0U))
+    {
+        qmi8658_set_error(QMI8658_ERR_READ);
+        return false;
+    }
+
+    for (uint8_t i = 0; i < len; i++)
+    {
+        if (!Qmi8658_read_reg((uint8_t)(start_reg + i), &buffer[i]))
+        {
+            qmi8658_set_error(QMI8658_ERR_READ);
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void qmi8658_update_data_from_raw(const uint8_t *raw)
+{
+    QMI8658AData[0] = (int16_t)(((uint16_t)raw[1] << 8) | raw[0]);
+    QMI8658AData[1] = (int16_t)(((uint16_t)raw[3] << 8) | raw[2]);
+    QMI8658AData[2] = (int16_t)(((uint16_t)raw[5] << 8) | raw[4]);
+
+    QMI8658ANGdata[0] = (int16_t)(((uint16_t)raw[7] << 8) | raw[6]);
+    QMI8658ANGdata[1] = (int16_t)(((uint16_t)raw[9] << 8) | raw[8]);
+    QMI8658ANGdata[2] = (int16_t)(((uint16_t)raw[11] << 8) | raw[10]);
+}
+
 bool Qmi8658_init(void)
 {
     uint8_t id = 0;
@@ -253,7 +310,10 @@ bool Qmi8658_init(void)
     s_qmi8658_ctrl1 = 0U;
     s_qmi8658_ctrl2 = 0U;
     s_qmi8658_ctrl3 = 0U;
+    s_qmi8658_ctrl5 = 0U;
     s_qmi8658_ctrl7 = 0U;
+    s_qmi8658_status0 = 0U;
+    s_qmi8658_status1 = 0U;
     s_qmi8658_zero_samples = 0U;
 
     if (!s_i2c_ready)
@@ -299,12 +359,13 @@ bool Qmi8658_init(void)
     {
         return false;
     }
-    Cy_SysLib_Delay(50);
+    Cy_SysLib_Delay(100);
 
-    if (!Qmi8658_write_reg(REG_CTRL1, 0x40U) ||
-        !Qmi8658_write_reg(REG_CTRL2, 0x95U) ||
-        !Qmi8658_write_reg(REG_CTRL3, 0xD5U) ||
-        !Qmi8658_write_reg(REG_CTRL7, 0x03U))
+    if (!Qmi8658_write_reg(REG_CTRL1, QMI8658_CTRL1_VALUE) ||
+        !Qmi8658_write_reg(REG_CTRL2, QMI8658_CTRL2_VALUE) ||
+        !Qmi8658_write_reg(REG_CTRL3, QMI8658_CTRL3_VALUE) ||
+        !Qmi8658_write_reg(REG_CTRL5, QMI8658_CTRL5_VALUE) ||
+        !Qmi8658_write_reg(REG_CTRL7, QMI8658_CTRL7_VALUE))
     {
         return false;
     }
@@ -313,12 +374,23 @@ bool Qmi8658_init(void)
     if (!Qmi8658_read_reg(REG_CTRL1, &s_qmi8658_ctrl1) ||
         !Qmi8658_read_reg(REG_CTRL2, &s_qmi8658_ctrl2) ||
         !Qmi8658_read_reg(REG_CTRL3, &s_qmi8658_ctrl3) ||
+        !Qmi8658_read_reg(REG_CTRL5, &s_qmi8658_ctrl5) ||
         !Qmi8658_read_reg(REG_CTRL7, &s_qmi8658_ctrl7))
     {
         return false;
     }
 
     ctrl7 = s_qmi8658_ctrl7;
+    if ((s_qmi8658_ctrl1 != QMI8658_CTRL1_VALUE) ||
+        (s_qmi8658_ctrl2 != QMI8658_CTRL2_VALUE) ||
+        (s_qmi8658_ctrl3 != QMI8658_CTRL3_VALUE) ||
+        (s_qmi8658_ctrl5 != QMI8658_CTRL5_VALUE) ||
+        (s_qmi8658_ctrl7 != QMI8658_CTRL7_VALUE))
+    {
+        qmi8658_set_error(QMI8658_ERR_CTRL_VERIFY);
+        return false;
+    }
+
     if ((ctrl7 & 0x03U) != 0x03U)
     {
         qmi8658_set_error(QMI8658_ERR_CTRL7);
@@ -334,6 +406,7 @@ bool Qmi8658_Read_AccAndGry(void)
 {
     uint8_t enabled = 0;
     uint8_t raw[12];
+    uint8_t fallback_raw[12];
 
     if (!s_qmi8658_online)
     {
@@ -348,10 +421,34 @@ bool Qmi8658_Read_AccAndGry(void)
     }
     s_qmi8658_ctrl7 = enabled;
 
+    if (!Qmi8658_read_reg(REG_STATUS0, &s_qmi8658_status0) ||
+        !Qmi8658_read_reg(REG_STATUS1, &s_qmi8658_status1))
+    {
+        qmi8658_set_error(QMI8658_ERR_READ);
+        return false;
+    }
+
     if (!Qmi8658_read_regs(AX_L, raw, sizeof(raw)))
     {
         qmi8658_set_error(QMI8658_ERR_READ);
         return false;
+    }
+
+    if (qmi8658_raw_all_zero(raw, sizeof(raw)))
+    {
+        if (!Qmi8658_read_regs_fallback(AX_L, fallback_raw, sizeof(fallback_raw)))
+        {
+            qmi8658_set_error(QMI8658_ERR_READ);
+            return false;
+        }
+
+        if (!qmi8658_raw_all_zero(fallback_raw, sizeof(fallback_raw)))
+        {
+            for (uint8_t i = 0; i < sizeof(raw); i++)
+            {
+                raw[i] = fallback_raw[i];
+            }
+        }
     }
 
     for (uint8_t i = 0; i < sizeof(raw); i++)
@@ -359,13 +456,7 @@ bool Qmi8658_Read_AccAndGry(void)
         s_qmi8658_last_raw[i] = raw[i];
     }
 
-    QMI8658AData[0] = (int16_t)(((uint16_t)raw[1] << 8) | raw[0]);
-    QMI8658AData[1] = (int16_t)(((uint16_t)raw[3] << 8) | raw[2]);
-    QMI8658AData[2] = (int16_t)(((uint16_t)raw[5] << 8) | raw[4]);
-
-    QMI8658ANGdata[0] = (int16_t)(((uint16_t)raw[7] << 8) | raw[6]);
-    QMI8658ANGdata[1] = (int16_t)(((uint16_t)raw[9] << 8) | raw[8]);
-    QMI8658ANGdata[2] = (int16_t)(((uint16_t)raw[11] << 8) | raw[10]);
+    qmi8658_update_data_from_raw(raw);
 
     if ((QMI8658AData[0] == 0) && (QMI8658AData[1] == 0) &&
         (QMI8658AData[2] == 0) && (QMI8658ANGdata[0] == 0) &&
@@ -418,21 +509,25 @@ uint8_t Qmi8658_Get_ZeroSampleCount(void)
 
 void Qmi8658_Fill_Diag_Payload(uint8_t *payload, uint8_t len)
 {
-    if ((payload == NULL) || (len < 12U))
+    if ((payload == NULL) || (len < 16U))
     {
         return;
     }
 
-    payload[0] = s_qmi8658_ctrl1;
-    payload[1] = s_qmi8658_ctrl2;
-    payload[2] = s_qmi8658_ctrl3;
-    payload[3] = s_qmi8658_ctrl7;
-    payload[4] = s_qmi8658_last_raw[0];
-    payload[5] = s_qmi8658_last_raw[1];
-    payload[6] = s_qmi8658_last_raw[2];
-    payload[7] = s_qmi8658_last_raw[3];
-    payload[8] = s_qmi8658_last_raw[4];
-    payload[9] = s_qmi8658_last_raw[5];
-    payload[10] = s_qmi8658_zero_samples;
-    payload[11] = s_qmi8658_last_error;
+    payload[0] = 0x02U;
+    payload[1] = s_qmi8658_ctrl1;
+    payload[2] = s_qmi8658_ctrl2;
+    payload[3] = s_qmi8658_ctrl3;
+    payload[4] = s_qmi8658_ctrl5;
+    payload[5] = s_qmi8658_ctrl7;
+    payload[6] = s_qmi8658_status0;
+    payload[7] = s_qmi8658_status1;
+    payload[8] = s_qmi8658_last_raw[0];
+    payload[9] = s_qmi8658_last_raw[1];
+    payload[10] = s_qmi8658_last_raw[2];
+    payload[11] = s_qmi8658_last_raw[3];
+    payload[12] = s_qmi8658_last_raw[4];
+    payload[13] = s_qmi8658_last_raw[5];
+    payload[14] = s_qmi8658_zero_samples;
+    payload[15] = s_qmi8658_last_error;
 }
