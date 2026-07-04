@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include "pid.h"
 
+#define MOTION_CMD_TIMEOUT_TICKS 30U
+
 static int s_motor_left;
 static int s_motor_right;
 static int s_left_speed_now;
@@ -14,6 +16,7 @@ static int s_right_encoder_last;
 static int s_left_encoder_accum;
 static int s_right_encoder_accum;
 static int s_record_time;
+static uint8_t s_motion_cmd_age_ticks = MOTION_CMD_TIMEOUT_TICKS;
 
 static uint16_t clamp_speed_magnitude(uint16_t speed)
 {
@@ -56,6 +59,17 @@ void Motion_Set_PWM(int motor_Left, int motor_Right)
 void Motion_Control_10ms(void)
 {
     Get_Motor_Speed(&s_left_speed_now, &s_right_speed_now);
+
+    if (s_motion_cmd_age_ticks < 255U)
+    {
+        s_motion_cmd_age_ticks++;
+    }
+
+    if (s_motion_cmd_age_ticks >= MOTION_CMD_TIMEOUT_TICKS)
+    {
+        s_left_speed_set = 0;
+        s_right_speed_set = 0;
+    }
 
     if (s_left_speed_set || s_right_speed_set)
     {
@@ -108,4 +122,5 @@ void Motion_Test_SpeedSet(uint8_t index_l, uint16_t left, uint8_t index_r, uint1
 
     s_left_speed_set = (index_l == 0U) ? -left : left;
     s_right_speed_set = (index_r == 0U) ? -right : right;
+    s_motion_cmd_age_ticks = 0U;
 }

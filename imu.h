@@ -8,19 +8,36 @@
 #ifndef IMU_H_
 #define IMU_H_
 
+#include <stdbool.h>
 #include "cy_pdl.h"
 #include "cybsp.h"
 #include "cycfg_pins.h"
 #include "cycfg_peripherals.h"
 extern void I2C_Init(void);
-extern void Qmi8658_write_reg(uint8_t reg,uint8_t writeval);
-extern void Qmi8658_read_reg(uint8_t reg,uint8_t *readval);
-extern void Qmi8658_init(void);
-extern void Qmi8658_Read_AccAndGry(void);
+extern bool Qmi8658_write_reg(uint8_t reg, uint8_t writeval);
+extern bool Qmi8658_read_reg(uint8_t reg, uint8_t *readval);
+extern bool Qmi8658_init(void);
+extern bool Qmi8658_Read_AccAndGry(void);
+extern bool Qmi8658_Is_Online(void);
+extern uint8_t Qmi8658_Get_Address(void);
+extern uint8_t Qmi8658_Get_WhoAmI(void);
+extern uint8_t Qmi8658_Get_LastError(void);
 
 extern int16_t QMI8658AData[3];
 extern int16_t QMI8658ANGdata[3];
 #define QMI8658A_ADDR 0x6A
+#define QMI8658B_ADDR 0x6B
+#define QMI8658_WHO_AM_I_EXPECTED 0x05U
+
+#define QMI8658_ERR_NONE          0x00U
+#define QMI8658_ERR_I2C_INIT      0x01U
+#define QMI8658_ERR_ADDR_NAK      0x02U
+#define QMI8658_ERR_WHO_AM_I      0x03U
+#define QMI8658_ERR_WRITE         0x04U
+#define QMI8658_ERR_CTRL7         0x05U
+#define QMI8658_ERR_READ          0x06U
+#define QMI8658_ERR_NOT_READY     0x07U
+
 #define REG_WHO_AM_I 0x00
 
 #define REG_RESET 0x60

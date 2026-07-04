@@ -275,6 +275,10 @@ void Sensor_Send_Data(void)
 
     payload[0] = (uint8_t)(battery / 100);
     payload[1] = (uint8_t)(battery % 100);
+    payload[2] = Qmi8658_Is_Online() ? 1U : 0U;
+    payload[3] = Qmi8658_Get_Address();
+    payload[4] = Qmi8658_Get_WhoAmI();
+    payload[5] = Qmi8658_Get_LastError();
     OriginBot_UART_Send_Frame(0x06, payload, sizeof(payload));
 }
 
