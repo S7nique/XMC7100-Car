@@ -54,6 +54,13 @@ The checksum is the low 8 bits of the payload byte sum.
 - `0x05`: angle frame
   - currently sent as zeros; do not use it as a trusted orientation source.
 - `0x06`: battery/status frame
+  - payload includes battery/status bytes and compact IMU diagnostic status.
+
+The extended `0x0A` IMU diagnostic frame is disabled by default in firmware
+(`ENABLE_IMU_DIAG_FRAME=0`). Keep it disabled when using the stock
+`originbot_base` driver because the driver expects the compatible 11-byte
+upload frames above and can report frame-tail errors if long debug frames are
+mixed into the same UART stream.
 
 ## ROS 2 Bringup Checklist
 

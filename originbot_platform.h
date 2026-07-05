@@ -7,6 +7,7 @@
 #define ENABLE_MOTION_CONTROL       1
 #define ENABLE_CHECKSUM             1
 #define ENABLE_CLEAR_RXBUF          1
+#define ENABLE_IMU_DIAG_FRAME       0
 
 #define MOTOR_ID_1                  1
 #define MOTOR_ID_2                  2
