@@ -15,6 +15,11 @@ static int s_left_encoder_accum;
 static int s_right_encoder_accum;
 static int s_record_time;
 
+#define LOGICAL_LEFT_MOTOR_ID       MOTOR_ID_2
+#define LOGICAL_RIGHT_MOTOR_ID      MOTOR_ID_1
+#define LOGICAL_LEFT_ENCODER_ID     ENCODER_ID_B
+#define LOGICAL_RIGHT_ENCODER_ID    ENCODER_ID_A
+
 static uint16_t clamp_speed_magnitude(uint16_t speed)
 {
     if (speed > (uint16_t)SPD_MM_S_MAX)
@@ -27,11 +32,11 @@ static uint16_t clamp_speed_magnitude(uint16_t speed)
 
 void Get_Motor_Speed(int *leftSpeed, int *rightSpeed)
 {
-    Encoder_Update_Count(ENCODER_ID_A);
-    int left_now = Encoder_Get_Count_Now(ENCODER_ID_A);
+    Encoder_Update_Count(LOGICAL_LEFT_ENCODER_ID);
+    int left_now = Encoder_Get_Count_Now(LOGICAL_LEFT_ENCODER_ID);
 
-    Encoder_Update_Count(ENCODER_ID_B);
-    int right_now = Encoder_Get_Count_Now(ENCODER_ID_B);
+    Encoder_Update_Count(LOGICAL_RIGHT_ENCODER_ID);
+    int right_now = Encoder_Get_Count_Now(LOGICAL_RIGHT_ENCODER_ID);
 
     int left_delta = left_now - s_left_encoder_last;
     int right_delta = right_now - s_right_encoder_last;
@@ -49,8 +54,8 @@ void Get_Motor_Speed(int *leftSpeed, int *rightSpeed)
 
 void Motion_Set_PWM(int motor_Left, int motor_Right)
 {
-    Motor_Set_Pwm(MOTOR_ID_1, motor_Left);
-    Motor_Set_Pwm(MOTOR_ID_2, motor_Right);
+    Motor_Set_Pwm(LOGICAL_LEFT_MOTOR_ID, motor_Left);
+    Motor_Set_Pwm(LOGICAL_RIGHT_MOTOR_ID, motor_Right);
 }
 
 void Motion_Control_10ms(void)
