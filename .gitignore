@@ -29,6 +29,12 @@ Debug/
 Release/
 *_build/
 
+# Python helpers and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
 # Eclipse IDE for ModusToolbox files. Tracked here to preserve the current IDE/debug baseline.
 .metadata/
 # .settings/
@@ -100,6 +106,7 @@ Backup*
 
 # Trash files
 *.bak
+~$*
 
 
 # Keil uVision files
